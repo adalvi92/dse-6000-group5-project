@@ -47,6 +47,12 @@ SERIES_MAP = {
     "JTS000000000000000HIL": "JOLTS_Hires_k",
     "JTS000000000000000QUL": "JOLTS_Quits_k",
     "JTS000000000000000LDL": "JOLTS_Layoffs_Discharges_k",
+    # CES Avg Hourly Earnings by Sector (Seasonally Adjusted) - added for Industry Spotlight lens
+    "CES3000000003": "AHE_Manufacturing",
+    "CES4200000003": "AHE_Retail_Trade",
+    "CES5000000003": "AHE_Information",
+    "CES6562000003": "AHE_Healthcare_Social_Assist",
+    "CES7072000003": "AHE_Accommodation_Food",
 }
 
 QCEW_INDUSTRIES = {
