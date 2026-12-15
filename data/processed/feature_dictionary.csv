@@ -1,7 +1,7 @@
 feature,file,formula,meaning,median,missing
-Real_Wage,timeseries_features.csv,Avg hourly earnings x (Dec-2025 CPI / CPI that month),Hourly pay in Dec-2025 dollars. Real_Wage_<industry> for 5 industries; blank in Oct 2025,35.833,1
-quits_to_layoffs,timeseries_features.csv,JOLTS quits / JOLTS layoffs & discharges,Above 1 = more people quit than are laid off (workers feel confident),1.897,0
+Real_Wage,timeseries_wide_festures.csv,Avg hourly earnings x (Dec-2025 CPI / CPI that month),Hourly pay in Dec-2025 dollars. Real_Wage_<industry> for 5 industries; blank in Oct 2025,35.833,1
+quits_to_layoffs,timeseries_wide_festures.csv,JOLTS quits / JOLTS layoffs & discharges,Above 1 = more people quit than are laid off (workers feel confident),1.897,0
 workers_per_estab,qcew_county_clean.csv,annual_avg_emplvl / annual_avg_estabs,Size of a typical workplace in a county and industry,12.75,0
-spread_ratio,"oews_national_clean.csv, oews_metro_clean.csv, oews_msa_clean.csv",a_pct90 / a_pct10,Pay inequality inside a job; blank when the 90th percentile is top-coded,2.29,50
-pay_skew,"oews_national_clean.csv, oews_metro_clean.csv, oews_msa_clean.csv",a_mean / a_median,Above 1 = a few high earners pull the average up,1.073,22
-Metro_Pay_Premium,oews_metro_clean.csv,metro a_median / U.S. a_median - 1 (joined on occ_code),"Same job, metro vs. U.S. pay (+0.05 = 5% more). Nonmetro_Pay_Premium in oews_msa_clean.csv",-0.046,2735
+spread_ratio,"oews_national_detailed.csv, oews_metro_detailed.csv, oews_nonmetro_detailed.csv",a_pct90 / a_pct10,Pay inequality inside a job; blank when the 90th percentile is top-coded,2.29,50
+pay_skew,"oews_national_detailed.csv, oews_metro_detailed.csv, oews_nonmetro_detailed.csv",a_mean / a_median,Above 1 = a few high earners pull the average up,1.073,22
+Metro_Pay_Premium,oews_metro_detailed.csv,metro a_median / U.S. a_median - 1 (joined on occ_code),"Same job, metro vs. U.S. pay (+0.05 = 5% more). Nonmetro_Pay_Premium in oews_nonmetro_detailed.csv",-0.046,2735
