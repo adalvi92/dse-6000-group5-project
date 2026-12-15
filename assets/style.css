@@ -1,0 +1,18 @@
+body { margin: 0; font-family: "Segoe UI", Roboto, Arial, sans-serif; background: #F5F7FA; color: #1F2933; }
+.header { background: #0B3C5D; color: white; padding: 18px 32px; }
+.header h1 { margin: 0 0 4px 0; font-size: 28px; }
+.header p { margin: 0; opacity: 0.9; }
+.content { max-width: 1280px; margin: 0 auto; padding: 16px 24px 40px; }
+.card { background: white; border-radius: 10px; padding: 18px 22px; margin: 18px 0;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); }
+.card h3 { margin-top: 0; color: #0B3C5D; }
+.question { font-style: italic; color: #52606D; margin-top: -6px; }
+.controls { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: flex-end; margin-bottom: 10px; }
+.control { flex: 0 1 auto; }
+.control-label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+.caption { font-size: 13px; color: #616E7C; margin: 6px 0 8px; }
+.insight { background: #EEF4FB; border-left: 4px solid #0072B2; padding: 10px 14px; border-radius: 4px;
+           line-height: 1.5; }
+.markdown table { border-collapse: collapse; margin: 10px 0; }
+.markdown th, .markdown td { border: 1px solid #D9E2EC; padding: 6px 10px; text-align: left; }
+.footer { text-align: center; font-size: 13px; color: #616E7C; padding: 20px; }
