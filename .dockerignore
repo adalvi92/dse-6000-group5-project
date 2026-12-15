@@ -1,0 +1,11 @@
+.git
+.gitignore
+**/__pycache__
+venv/
+notebooks/
+*.ipynb
+*.docx
+data/bls_oews_metro.csv
+data/bls_oews_msa.csv
+data/processed/oews_metro_detailed.csv
+data/processed/oews_nonmetro_detailed.csv
