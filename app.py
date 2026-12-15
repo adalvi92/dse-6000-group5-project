@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 PROC = DATA / "processed"
 SOURCE = "Source: U.S. Bureau of Labor Statistics"
-TEAM = "DSE 6000 Group 5 - Adalvi, Akriti, Nikhil Pillai and teammate"   # edit names here
+TEAM = "DSE 6000 Group 5 - Akshay Dalvi, Akriti Mahto, Donzelle Collins and Nikhil Pillai"   # edit names here
 
 # Colour-blind-safe (Okabe-Ito) sector colours, used instead of Plotly's default palette
 SECTOR_COLORS = {
