@@ -1,17 +1,14 @@
 """
-'Data & Cleaning' tab for the Group 5 Dash app.
+Chart 6 — Calendar heatmap: how do seasonality and shocks (2020, 2025 gap) show up month by month?
 
-Contents:
-  - Tab text: data sources, the 7 cleaning steps, engineered features, limitations
-  - Cleaning log table (read from data/clean/cleaning_log.csv)
-  - Feature dictionary table (data/clean/feature_dictionary.csv)
-  - Chart 6: calendar heatmap (year x month) with the Oct 2025 gap marked
+Data: data/processed/timeseries_clean.csv (falls back to data/bls_timeseries.csv if it isn't there)
+Controls: metric dropdown (10 series) + "Change from previous month" / "Level" toggle
 
 Use it in app.py:
-    from data_cleaning_tab import layout as cleaning_layout
-    dcc.Tab(label="Data & Cleaning", children=cleaning_layout)
+    from data_cleaning_tab import layout as chart6_layout
+    dcc.Tab(label="...", children=chart6_layout)
 
-Or run this file by itself to preview the tab:
+Or preview it by itself:
     python data_cleaning_tab.py
 """
 
@@ -19,49 +16,72 @@ from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
-from dash import Dash, html, dcc, dash_table, Input, Output, callback
+from dash import Dash, html, dcc, Input, Output, callback
 
 
 # ---------------------------------------------------------------- load data
-def find_clean_dir():
-    """Look for data/processed next to this file, one folder up, or in the current folder."""
+def find_data_dir():
+    """Look for data/ in the current folder, next to this file, or one folder up."""
     here = Path(__file__).resolve().parent
     for folder in [Path.cwd(), here, here.parent]:
-        if (folder / "data" / "processed").exists():
-            return folder / "data" / "processed"
-    raise FileNotFoundError("Could not find data/processed - run notebooks/data_cleaning.ipynb first.")
+        if (folder / "data").exists():
+            return folder / "data"
+    raise FileNotFoundError("Could not find the data folder.")
 
 
-CLEAN_DIR = find_clean_dir()
+DATA_DIR = find_data_dir()
+PROCESSED_FILE = DATA_DIR / "processed" / "timeseries_clean.csv"
 
-ts = pd.read_csv(CLEAN_DIR / "timeseries_clean.csv", parse_dates=["date"])
-features = pd.read_csv(CLEAN_DIR / "timeseries_wide_features.csv", parse_dates=["date"])
-cleaning_log = pd.read_csv(CLEAN_DIR / "cleaning_log.csv")
-feature_dictionary = pd.read_csv(CLEAN_DIR / "feature_dictionary.csv")
+if PROCESSED_FILE.exists():
+    ts = pd.read_csv(PROCESSED_FILE, parse_dates=["date"])
+else:
+    ts = pd.read_csv(DATA_DIR / "bls_timeseries.csv", parse_dates=["date"])
 
 
 # ---------------------------------------------------------------- chart 6
 # Chart 6: How do seasonality and shocks (2020, 2025 gap) show up month by month?
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-# Month-over-month % change for each series. fill_method=None: no forward-filling over the Oct 2025 gap.
+# Dropdown label -> (metric in timeseries_clean.csv, how to write its level, default view)
+CHART6_METRICS = {
+    "Unemployment rate":        ("Unemployment_Rate_Pct",       "percent",   "level"),
+    "Payrolls (total nonfarm)": ("Total_Nonfarm_Payrolls_k",    "thousands", "change"),
+    "Layoffs & discharges":     ("JOLTS_Layoffs_Discharges_k",  "thousands", "change"),
+    "Hires":                    ("JOLTS_Hires_k",               "thousands", "change"),
+    "Quits":                    ("JOLTS_Quits_k",               "thousands", "change"),
+    "Job openings":             ("JOLTS_Job_Openings_k",        "thousands", "change"),
+    "Hourly earnings (private)": ("Avg_Hourly_Earnings_Private", "dollars",  "change"),
+    "CPI (all items)":          ("CPI_All_Items",               "index",     "change"),
+    "CPI energy":               ("CPI_Energy",                  "index",     "change"),
+    "CPI shelter":              ("CPI_Shelter",                 "index",     "change"),
+}
+CHART6_DEFAULT = "Unemployment rate"
+CHART6_VIEWS = {"change": "Change from previous month", "level": "Level"}
+
+# Month-over-month change. fill_method=None: no forward-filling over the Oct 2025 gap.
+# Unemployment is already a percent, so its change is in percentage points (pp).
 ts = ts.sort_values(["series_id", "date"])
 ts["mom_pct"] = ts.groupby("series_id")["value"].pct_change(fill_method=None) * 100
-
-# Dropdown label -> (metric, column, color scale, unit, diverging?)
-CHART6_OPTIONS = {
-    "Unemployment rate (%)": ("Unemployment_Rate_Pct", "value", "Blues", "%", False),
-    "CPI change from previous month (MoM %)": ("CPI_All_Items", "mom_pct", "RdBu_r", "%", True),
-}
-CHART6_DEFAULT = "Unemployment rate (%)"
+ts["mom_pp"] = ts.groupby("series_id")["value"].diff()
 
 
-def calendar_matrix(option):
-    """One row per year, one column per month (1..12), plus the cells that are missing."""
-    metric, column, _, _, _ = CHART6_OPTIONS[option]
+def default_view(metric_label):
+    return CHART6_METRICS[metric_label][2]
 
+
+def calendar_matrix(metric_label, view):
+    """One row per year, one column per month (1..12), plus the missing cells and their reason."""
+    metric, _, _ = CHART6_METRICS[metric_label]
     rows = ts[ts["metric"] == metric]
-    data = pd.DataFrame({"date": rows["date"], "level": rows["value"], "shown": rows[column]})
+
+    if view == "level":
+        shown = rows["value"]
+    elif metric == "Unemployment_Rate_Pct":
+        shown = rows["mom_pp"]
+    else:
+        shown = rows["mom_pct"]
+
+    data = pd.DataFrame({"date": rows["date"], "level": rows["value"], "shown": shown})
     data["year"] = data["date"].dt.year
     data["month"] = data["date"].dt.month            # numeric month = calendar order
 
@@ -69,23 +89,53 @@ def calendar_matrix(option):
     matrix = matrix.reindex(columns=range(1, 13))    # always Jan..Dec
     matrix = matrix.dropna(how="all")
 
-    # Missing cells after the first real value (Jan 2015 has no MoM change by definition, so it is not a gap)
+    # Missing cells after the first real value (Jan 2015 has no "previous month", so it is not a gap).
+    # "no data" = BLS didn't collect the month; "n/a" = the change needs a month that is missing.
     first_valid = data.dropna(subset=["shown"])["date"].min()
     gaps = data[data["shown"].isna() & (data["date"] > first_valid)]
-
-    # "no data" = BLS didn't collect the month; "n/a" = month exists but the change needs the missing month
-    gap_cells = []
-    for _, row in gaps.iterrows():
-        reason = "no data" if pd.isna(row["level"]) else "n/a"
-        gap_cells.append((row["year"], row["month"], reason))
+    gap_cells = [(row["year"], row["month"], "no data" if pd.isna(row["level"]) else "n/a")
+                 for _, row in gaps.iterrows()]
     return matrix, gap_cells
 
 
-def make_calendar_heatmap(option=CHART6_DEFAULT):
-    matrix, gap_cells = calendar_matrix(option)
-    _, _, colors, unit, diverging = CHART6_OPTIONS[option]
+def format_level(value, kind):
+    if kind == "thousands":
+        return f"{value:.1f}M"                 # already converted to millions
+    if kind == "dollars":
+        return f"${value:.2f}"
+    return f"{value:.1f}"
+
+
+def format_change(value):
+    value = value + 0.0                        # turns -0.0 into 0.0
+    if abs(value) >= 100:
+        return f"{value:+.0f}"                 # e.g. layoffs +565
+    if abs(value) >= 10:
+        return f"{value:+.1f}"
+    return f"{value:+.2f}"
+
+
+def make_calendar_heatmap(metric_label=CHART6_DEFAULT, view=None):
+    view = view or default_view(metric_label)
+    metric, kind, _ = CHART6_METRICS[metric_label]
+    matrix, gap_cells = calendar_matrix(metric_label, view)
     years = [str(y) for y in matrix.index]
-    decimals = 2 if diverging else 1
+    if view == "level" and kind == "thousands":
+        matrix = matrix / 1000                 # thousands -> millions, so cells and colour bar match
+
+    if view == "change":
+        unit = " pp" if metric == "Unemployment_Rate_Pct" else "%"
+        values = matrix.stack()
+        # Cap the colours so 2020 doesn't wash out every other month (labels still show true values)
+        cap = values.abs().quantile(0.975)
+        color_args = dict(colorscale="RdBu_r", zmid=0, zmin=-cap, zmax=cap)
+        bar_title = "pp" if unit == " pp" else "%"
+        capped_years = sorted({year for (year, month), v in values.items() if abs(v) > cap})
+    else:
+        unit = {"percent": "%", "thousands": " million", "dollars": "", "index": " (index)"}[kind]
+        color_args = dict(colorscale="Blues")
+        bar_title = {"percent": "%", "thousands": "millions", "dollars": "$/hour", "index": "index"}[kind]
+        capped_years = []
 
     # Cell labels and hover text
     labels, hover = [], []
@@ -93,205 +143,92 @@ def make_calendar_heatmap(option=CHART6_DEFAULT):
         label_row, hover_row = [], []
         for month in range(1, 13):
             value = matrix.loc[year, month]
+            when = f"{MONTHS[month - 1]} {year}"
             if pd.isna(value):
                 label_row.append("")
-                hover_row.append(f"{MONTHS[month - 1]} {year}: no value")
+                hover_row.append(f"{when}: no value")
+            elif view == "change":
+                label_row.append(format_change(value))
+                hover_row.append(f"{when}: {value + 0.0:+.2f}{unit} vs. previous month")
             else:
-                value = round(value, decimals) + 0.0          # + 0.0 turns -0.0 into 0.0
-                sign = "+" if diverging and value > 0 else ""
-                label_row.append(f"{sign}{value:.{decimals}f}")
-                hover_row.append(f"{MONTHS[month - 1]} {year}: {sign}{value:.2f}{unit}")
+                label_row.append(format_level(value, kind))
+                money = "$" if kind == "dollars" else ""
+                hover_row.append(f"{when}: {money}{value:,.2f}{unit}")
         labels.append(label_row)
         hover.append(hover_row)
-
-    # Diverging colors for change (0 = white), sequential for levels
-    color_args = {}
-    if diverging:
-        biggest = matrix.abs().max().max()
-        color_args = dict(zmid=0, zmin=-biggest, zmax=biggest)
 
     # Number positions (0, 1, 2...) on both axes; names only in the tick labels.
     # (Text positions like y="2025" are read as the number 2025 and squash the chart.)
     fig = go.Figure(go.Heatmap(
         z=matrix.values, x=list(range(12)), y=list(range(len(years))),
         text=labels, texttemplate="%{text}", textfont=dict(size=10),
-        customdata=hover, hovertemplate="%{customdata}<extra></extra>",
-        colorscale=colors, xgap=2, ygap=2, colorbar=dict(title=unit),
-        **color_args,
+        xgap=2, ygap=2, colorbar=dict(title=bar_title), **color_args,
     ))
 
     # Mark every gap cell
     for year, month, reason in gap_cells:
-        if year not in matrix.index:
-            continue
-        x = month - 1
-        y = list(matrix.index).index(year)
+        x, y = month - 1, list(matrix.index).index(year)
         fig.add_shape(type="rect", x0=x - 0.5, x1=x + 0.5, y0=y - 0.5, y1=y + 0.5,
                       fillcolor="rgba(120,120,120,0.35)", line=dict(color="black", width=2, dash="dot"))
-        label = "No<br>data" if reason == "no data" else "n/a"
-        fig.add_annotation(x=x, y=y, text=label, showarrow=False, font=dict(size=9, color="black"))
+        fig.add_annotation(x=x, y=y, text="No<br>data" if reason == "no data" else "n/a",
+                           showarrow=False, font=dict(size=9, color="black"))
         hover[y][x] = (f"{MONTHS[x]} {year}: not collected (2025 lapse in appropriations)" if reason == "no data"
-                       else f"{MONTHS[x]} {year}: can't compute the change because October 2025 is missing")
+                       else f"{MONTHS[x]} {year}: change can't be computed because October 2025 is missing")
     fig.data[0].customdata = hover
+    fig.data[0].hovertemplate = "%{customdata}<extra></extra>"
 
-    note = ("Gray boxes: Oct 2025 not collected (2025 lapse in appropriations); "
-            "Nov 2025 change can't be computed without October" if diverging
-            else "Gray box: Oct 2025 not collected (2025 lapse in appropriations), left blank")
+    # Subtitle: what the gray boxes mean (or that this series has no gap)
+    if not gap_cells:
+        note = "Collected normally in October 2025: no gap in this series"
+    elif any(r == "n/a" for _, _, r in gap_cells):
+        note = "Gray boxes: Oct 2025 not collected (2025 lapse in appropriations); Nov 2025 change can't be computed"
+    else:
+        note = "Gray box: Oct 2025 not collected (2025 lapse in appropriations), left blank"
+    if capped_years:
+        years_text = ", ".join(str(y) for y in capped_years)
+        note += f" · colour scale capped at ±{cap:.2g}{unit.strip()} (a few months in {years_text} go beyond it)"
+
+    view_name = "month-over-month change" if view == "change" else "level"
     fig.update_xaxes(tickvals=list(range(12)), ticktext=MONTHS, side="top")
     fig.update_yaxes(tickvals=list(range(len(years))), ticktext=years, autorange="reversed")
     fig.update_layout(
-        title=dict(text=f"Chart 6 — {option}, month by month<br><sup>{note}</sup>"),
+        title=dict(text=f"Chart 6 — {metric_label}, {view_name}<br><sup>{note}</sup>"),
         plot_bgcolor="white", height=560, margin=dict(t=110, l=60, r=20, b=30),
     )
     return fig
 
 
-# ---------------------------------------------------------------- tab text
-INTRO = """
-### Where the data comes from
-
-All data comes from the **U.S. Bureau of Labor Statistics (BLS)** and is downloaded by `fetch_bls_data.py`.
-
-| Dataset | What it covers | Rows |
-|---|---|---|
-| **Time series** (`bls_timeseries.csv`) | 17 monthly series, Jan 2015 – Dec 2025: CPI, hourly earnings, JOLTS, payrolls, unemployment | 2,244 |
-| **QCEW county** (`bls_qcew_county.csv`) | 2024 annual employment, establishments and wages for every county in 5 private industries + all industries | 15,896 |
-| **OEWS national** (`bls_oews_national.csv`) | May 2024 employment and wages for U.S. occupations | 1,403 |
-| **OEWS nonmetro** (`bls_oews_msa.csv`) | May 2024 occupations in 137 **nonmetropolitan** areas | 48,828 |
-| **OEWS metro** (`bls_oews_metro.csv`) | May 2024 occupations in 393 **metropolitan** areas | 150,176 |
-
-The raw files have **no duplicate rows**. All cleaned tables are saved in `data/clean/` and used by every tab of this app.
-"""
-
-STEPS = [
-    ("1. Missing values in October 2025",
-     "Five CPI series and the unemployment rate have no value for **October 2025**. BLS footnotes say the data was "
-     "not collected during the **2025 lapse in appropriations**. We keep these as **blank (NaN)** rather than "
-     "inventing a number. Year-over-year changes use `pct_change(12, fill_method=None)`, so pandas does not quietly "
-     "copy September's value into October. Real wages for that month are blank too. Every time chart shades the gap, "
-     "and Chart 6 below marks it with a gray box."),
-    ("2. Suppressed and top-coded wages",
-     "Some OEWS wages are missing for clear reasons: **teachers and pilots** have no hourly wage (they don't work a "
-     "standard 2,080-hour year), **actors** have no annual wage, BLS **withholds** some small-area wages (444 rows), "
-     "and pay above **$239,200** is **top-coded** (e.g. surgeons). We compare jobs using **annual** wages, add "
-     "True/False flags instead of guessing values, and drop missing rows only inside the chart that needs them. "
-     "The **metro file** still contained the raw BLS markers (`*` = not available, `**` = employment not released, "
-     "`#` = top-coded), so its numbers loaded as text. We turned each marker into a flag (4,121 top-coded rows, "
-     "2,975 with employment not released) and then converted the columns to numbers. We also flag rows whose "
-     "employment estimate is unreliable (relative error ≥ 30%): 2,731 nonmetro and 7,856 metro."),
-    ("3. County codes, non-county rows and territories",
-     "County codes are kept as **text** so `01001` (Autauga County, AL) doesn't become `1001`. We remove 233 "
-     "**unassigned (`999`)** rows and 345 **Puerto Rico / Virgin Islands** rows, leaving **15,318** rows for the "
-     "50 states + DC. The same rule removes the **6 Puerto Rico metros**, leaving **387 metro areas**. "
-     "All values are checked to be above zero before dividing or using log scales."),
-    ("4. Double counting in job categories",
-     "The OEWS tables mix totals, major groups, minor groups, broad groups and single jobs. Adding every row counts "
-     "employment **4 times**. Every chart uses **one level only**: single (`detailed`) jobs, or `major` job groups "
-     "such as 15- Computer & Math. As a check, metro + nonmetro totals add up to 96.5% of U.S. employment, and "
-     "89% of those jobs are in metro areas."),
-    ("5. Outliers in small areas",
-     "A location quotient compares a job's local share with its national share, so specialised places produce huge values: "
-     "**240** for mining in rural West Virginia, and **366** for textile mills in **Dalton, GA** (the carpet capital). "
-     "We tested cutoffs of 0, 200, 500 and 1,000 workers and use **500+ workers** with a **log axis** for scatter plots. "
-     "The biggest values are real places with thousands of workers, so we label them instead of deleting them. Unusual "
-     "county values are **flagged, not deleted**. One value is not believable: Montgomery County, IL reports "
-     "**$8,024/week** in Accommodation & Food (typical: $412), so it is marked suspect and left out of wage charts."),
-    ("6. Mixed units in the time series",
-     "The time series mixes **index points, dollars per hour, percent and thousands of workers**. We never put "
-     "different units on one y-axis. To compare them we use **Index = 100 at the start of the chosen time window**, "
-     "year-over-year %, or z-scores. To show levels we use separate panels."),
-    ("7. Text, dates and new features",
-     "Dates are real dates, and months are sorted **Jan → Dec** (not alphabetically). Industry and area names are cleaned "
-     "(underscores, \", All Other\"), and long metro names are shortened to the first city plus every state: "
-     "\"San Jose-Sunnyvale-Santa Clara, CA\" → \"San Jose, CA\", \"Boston-Cambridge-Newton, MA-NH\" → \"Boston, MA-NH\". "
-     "The QCEW file is confirmed to be annual (`qtr = 'A'`). We created six new features, listed in the table below. "
-     "**Metro Pay Premium** compares the same job's median pay in a metro with the U.S. median. The same job pays "
-     "about **33% more in San Jose** and **31% more in San Francisco**, but about **24% less in Gadsden, AL**."),
-]
-
-LIMITS = """
-### Limits to keep in mind
-- **Metro Pay Premium is a median across jobs:** most of the 387 metros are small, so the typical metro premium is
-  slightly negative (about −5%). Nonmetro areas are lower again (about −10%). The premium is blank for top-coded jobs.
-- **Areas vs. the nation:** BLS estimates areas separately, so metro + nonmetro employment is 96.5% of the U.S. total, not 100%.
-- **Suppressed counties:** BLS hides small counties for confidentiality (e.g. Healthcare appears in only 1,846 counties).
-  County sums are slightly below national totals.
-- **Unassigned workers:** the 5.5 million workers in `999` rows can't be placed in a county. With them added back,
-  our counties match the official BLS total of **155.0 million** workers.
-- **Hours not adjusted:** QCEW weekly wages include part-time workers, so part-time-heavy industries look lower-paid.
-"""
-
-
-CHART6_TEXT = """
-**How to read it:** each cell is one month. Months run **January → December** (sorted by month number, not
-alphabetically), and each row is one year.
-
-- **Seasonality:** BLS publishes these series **seasonally adjusted**, so no month repeats a pattern year after
-  year. Read down any column and it doesn't stand out. We tested this: in normal years (2015–19, 2022–25), no calendar
-  month is systematically higher or lower for any of the 17 series.
-- **2020 shock:** unemployment jumps from **4.4% in March to 14.8% in April 2020** and takes until late 2021 to get
-  back near 4%. Prices **fell 0.8% in April 2020**, the only clearly negative month.
-- **2021–22 inflation:** CPI rose faster than usual month after month, peaking at **+1.3% in June 2022**.
-- **2025 gap:** BLS didn't collect **October 2025**, so it is left blank. For CPI, **November's monthly change can't
-  be computed** either, because it would need October. We don't fill these in with invented numbers.
-"""
-
-
-def step_box(title, text):
-    return html.Details([
-        html.Summary(title, style={"fontWeight": "600", "cursor": "pointer", "padding": "6px 0"}),
-        dcc.Markdown(text, style={"padding": "4px 0 8px 18px"}),
-    ], style={"borderBottom": "1px solid #ddd"})
-
-
-table_style = dict(
-    style_table={"overflowX": "auto"},
-    style_cell={"textAlign": "left", "whiteSpace": "normal", "height": "auto",
-                "fontFamily": "sans-serif", "fontSize": 13, "padding": "6px"},
-    style_header={"fontWeight": "bold", "backgroundColor": "#f2f2f2"},
-)
-
-
 # ---------------------------------------------------------------- layout
 layout = html.Div([
-    html.H2("Data & Cleaning"),
-    html.P("How we checked, cleaned and prepared the four BLS datasets before any analysis."),
-
-    dcc.Markdown(INTRO),
-
-    html.H3("The 7 cleaning steps"),
-    html.P("Click a step to read what we found and what we did."),
-    html.Div([step_box(title, text) for title, text in STEPS]),
-
-    html.H3("Chart 6 — How do seasonality and shocks show up month by month?", style={"marginTop": "28px"}),
+    html.H3("Chart 6 — How do seasonality and shocks show up month by month?"),
     html.Div([
         html.Label("Metric:", style={"marginRight": "8px"}),
-        dcc.Dropdown(id="chart6-metric", options=list(CHART6_OPTIONS),
-                     value=CHART6_DEFAULT, clearable=False, style={"width": "360px"}),
-    ], style={"display": "flex", "alignItems": "center"}),
+        dcc.Dropdown(id="chart6-metric", options=list(CHART6_METRICS),
+                     value=CHART6_DEFAULT, clearable=False, style={"width": "280px"}),
+        html.Label("Show:", style={"margin": "0 8px 0 24px"}),
+        dcc.RadioItems(id="chart6-view",
+                       options=[{"label": name, "value": key} for key, name in CHART6_VIEWS.items()],
+                       value=default_view(CHART6_DEFAULT), inline=True,
+                       inputStyle={"marginRight": "4px"}, labelStyle={"marginRight": "14px"}),
+    ], style={"display": "flex", "alignItems": "center", "flexWrap": "wrap", "gap": "6px"}),
     dcc.Graph(id="chart6-heatmap", figure=make_calendar_heatmap(CHART6_DEFAULT)),
-    dcc.Markdown(CHART6_TEXT),
-
-    html.H3("Engineered features"),
-    dash_table.DataTable(data=feature_dictionary.to_dict("records"),
-                         columns=[{"name": c, "id": c} for c in feature_dictionary.columns], **table_style),
-
-    html.H3("Cleaning log", style={"marginTop": "28px"}),
-    dash_table.DataTable(data=cleaning_log.to_dict("records"),
-                         columns=[{"name": c, "id": c} for c in cleaning_log.columns], **table_style),
-
-    dcc.Markdown(LIMITS, style={"marginTop": "20px"}),
 ], style={"maxWidth": "1100px", "margin": "0 auto", "padding": "10px 20px"})
 
 
-@callback(Output("chart6-heatmap", "figure"), Input("chart6-metric", "value"))
-def update_chart6(option):
-    return make_calendar_heatmap(option)
+@callback(Output("chart6-view", "value"), Input("chart6-metric", "value"))
+def chart6_default_view(metric_label):
+    # Picking a metric switches to its most useful view (level for unemployment, change for the rest)
+    return default_view(metric_label)
+
+
+@callback(Output("chart6-heatmap", "figure"), Input("chart6-metric", "value"), Input("chart6-view", "value"))
+def update_chart6(metric_label, view):
+    return make_calendar_heatmap(metric_label, view)
 
 
 # ---------------------------------------------------------------- preview
 if __name__ == "__main__":
     app = Dash(__name__)
-    app.title = "Data & Cleaning"
+    app.title = "Chart 6"
     app.layout = layout
     app.run(debug=True)
